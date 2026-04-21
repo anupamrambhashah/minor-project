@@ -1,0 +1,1245 @@
+const ComponentFunction = function() {
+  // @section:imports @depends:[]
+  const React = require('react');
+  const { useState, useEffect, useContext, useMemo, useCallback } = React;
+  const { View, Text, StyleSheet, ScrollView, TouchableOpacity, TextInput, Modal, Alert, Platform, StatusBar, ActivityIndicator, FlatList, Dimensions, Image } = require('react-native');
+  const { MaterialIcons } = require('@expo/vector-icons');
+  const { createBottomTabNavigator } = require('@react-navigation/bottom-tabs');
+  const { createStackNavigator } = require('@react-navigation/stack');
+  const { useSafeAreaInsets } = require('react-native-safe-area-context');
+  const { useQuery, useMutation } = require('platform-hooks');
+  const { useCamera } = require('platform-hooks');
+  const { useShare } = require('platform-hooks');
+  const { useFilePicker } = require('platform-hooks');
+  // @end:imports
+
+  // @section:layout-constants @depends:[]
+  var TAB_MENU_HEIGHT = Platform.OS === 'web' ? 56 : 49;
+  var SCROLL_EXTRA_PADDING = 16;
+  var WEB_TAB_MENU_PADDING = 90;
+  var FAB_SPACING = 16;
+  // @end:layout-constants
+
+  // @section:theme @depends:[]
+  const storageStrategy = 'all-local';
+  const primaryColor = '#EF4444';
+  const accentColor = '#F59E0B';
+  const backgroundColor = '#F9FAFB';
+  const cardColor = '#FFFFFF';
+  const textPrimary = '#111827';
+  const textSecondary = '#6B7280';
+  const designStyle = 'modern';
+  // @end:theme
+
+  // @section:navigation-setup @depends:[]
+  const Tab = createBottomTabNavigator();
+  const Stack = createStackNavigator();
+  // @end:navigation-setup
+
+  // @section:fraud-detection @depends:[]
+  const fraudKeywords = {
+    high: ['win', 'lottery', 'urgent', 'click', 'free', 'verify', 'winner', 'congratulations', 'claim', 'limited time', 'act now', 'suspicious activity', 'account suspended', 'verify account', 'click here', 'download now', 'prize', 'reward'],
+    medium: ['offer', 'deal', 'discount', 'save', 'money', 'cash', 'opportunity', 'investment', 'earn', 'profit', 'guarantee', 'risk-free', 'exclusive']
+  };
+
+  const analyzeText = function(text) {
+    if (!text || text.trim().length === 0) {
+      return { result: 'safe', confidence: 0, matchedKeywords: [] };
+    }
+    
+    const lowerText = text.toLowerCase();
+    const highMatches = fraudKeywords.high.filter(function(keyword) {
+      return lowerText.includes(keyword);
+    });
+    const mediumMatches = fraudKeywords.medium.filter(function(keyword) {
+      return lowerText.includes(keyword);
+    });
+    
+    if (highMatches.length >= 2) {
+      return { result: 'fake', confidence: 90 + Math.min(10, highMatches.length * 2), matchedKeywords: highMatches };
+    } else if (highMatches.length >= 1 || mediumMatches.length >= 3) {
+      return { result: 'suspicious', confidence: 60 + Math.min(30, (highMatches.length * 15) + (mediumMatches.length * 5)), matchedKeywords: highMatches.concat(mediumMatches) };
+    } else if (mediumMatches.length >= 1) {
+      return { result: 'suspicious', confidence: 40 + Math.min(20, mediumMatches.length * 10), matchedKeywords: mediumMatches };
+    } else {
+      return { result: 'safe', confidence: 95, matchedKeywords: [] };
+    }
+  };
+
+  const extractTextFromImage = function(imageUri) {
+    // Simulated OCR - in a real app, this would use actual OCR libraries
+    const sampleTexts = [
+      'Congratulations! You have won $1,000,000 lottery! Click here to claim your prize now!',
+      'Your account has been suspended. Verify your account immediately by clicking this link.',
+      'Limited time offer! Get 90% discount on this amazing deal. Act now!',
+      'Hello, this is a normal message with no suspicious content.',
+      'Meeting scheduled for tomorrow at 3 PM. Please confirm attendance.'
+    ];
+    return sampleTexts[Math.floor(Math.random() * sampleTexts.length)];
+  };
+  // @end:fraud-detection
+
+  // @section:ThemeContext @depends:[theme]
+  const ThemeContext = React.createContext({
+    theme: { colors: { primary: primaryColor, accent: accentColor, background: backgroundColor, card: cardColor, textPrimary: textPrimary, textSecondary: textSecondary, border: '#E5E7EB', success: '#10B981', error: '#EF4444', warning: '#F59E0B' } },
+    darkMode: false,
+    toggleDarkMode: function() {},
+    designStyle: designStyle,
+  });
+
+  const ThemeProvider = function(props) {
+    const darkModeState = useState(false);
+    const darkMode = darkModeState[0];
+    const setDarkMode = darkModeState[1];
+    
+    const lightTheme = useMemo(function() {
+      return {
+        colors: {
+          primary: primaryColor,
+          accent: accentColor,
+          background: backgroundColor,
+          card: cardColor,
+          textPrimary: textPrimary,
+          textSecondary: textSecondary,
+          border: '#E5E7EB',
+          success: '#10B981',
+          error: '#EF4444',
+          warning: '#F59E0B',
+          safe: '#10B981',
+          fake: '#EF4444',
+          suspicious: '#F59E0B'
+        }
+      };
+    }, []);
+    
+    const darkTheme = useMemo(function() {
+      return {
+        colors: {
+          primary: primaryColor,
+          accent: accentColor,
+          background: '#1F2937',
+          card: '#374151',
+          textPrimary: '#F9FAFB',
+          textSecondary: '#D1D5DB',
+          border: '#4B5563',
+          success: '#10B981',
+          error: '#EF4444',
+          warning: '#F59E0B',
+          safe: '#10B981',
+          fake: '#EF4444',
+          suspicious: '#F59E0B'
+        }
+      };
+    }, []);
+    
+    const theme = darkMode ? darkTheme : lightTheme;
+    
+    const toggleDarkMode = useCallback(function() {
+      setDarkMode(function(prev) { return !prev; });
+    }, []);
+    
+    const value = useMemo(function() {
+      return { theme: theme, darkMode: darkMode, toggleDarkMode: toggleDarkMode, designStyle: designStyle };
+    }, [theme, darkMode, toggleDarkMode]);
+    
+    return React.createElement(ThemeContext.Provider, { testID: 'Provider-1', value: value }, props.children);
+  };
+
+  const useTheme = function() { return useContext(ThemeContext); };
+  // @end:ThemeContext
+
+  // @section:WelcomeScreen @depends:[ThemeContext,styles]
+  const WelcomeScreen = function(props) {
+    var navigation = props.navigation;
+    const themeContext = useTheme();
+    const theme = themeContext.theme;
+    const insets = useSafeAreaInsets();
+    
+    const handleGetStarted = function() {
+      navigation.replace('MainApp');
+    };
+
+    var scrollHeight = Dimensions.get('window').height - insets.top - insets.bottom;
+
+    return React.createElement(ScrollView, { testID: 'ScrollView-1', style: { flex: 1, backgroundColor: theme.colors.background },
+      contentContainerStyle: { flexGrow: 1, paddingTop: insets.top, justifyContent: 'center', alignItems: 'center', paddingHorizontal: 20 }
+    },
+      React.createElement(View, { testID: 'View-1', style: styles.welcomeContainer, componentId: 'welcome-container' },
+        React.createElement(View, { testID: 'View-2', style: [styles.logoContainer, { backgroundColor: theme.colors.primary }], componentId: 'logo-container' },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-1', name: 'security', size: 80, color: '#FFFFFF' })
+        ),
+        React.createElement(Text, { testID: 'Text-1', style: [styles.welcomeTitle, { color: theme.colors.textPrimary }], componentId: 'welcome-title' }, 'Welcome to SpamShield'),
+        React.createElement(Text, { testID: 'Text-2', style: [styles.welcomeSubtitle, { color: theme.colors.textSecondary }], componentId: 'welcome-subtitle' }, 'Your all-in-one fraud and scam detection tool. Protect yourself from malicious messages, QR codes, and documents.'),
+        React.createElement(Image, { testID: 'Image-1', source: { uri: 'IMAGE:smartphone-security-shield-protection' },
+          style: styles.welcomeImage,
+          componentId: 'welcome-image'
+        }),
+        React.createElement(TouchableOpacity, { testID: 'TouchableOpacity-1', style: [styles.getStartedButton, { backgroundColor: theme.colors.primary }],
+          onPress: handleGetStarted,
+          componentId: 'get-started-button'
+        },
+          React.createElement(Text, { testID: 'Text-3', style: styles.getStartedButtonText }, 'Get Started'),
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-2', name: 'arrow-forward', size: 24, color: '#FFFFFF' })
+        )
+      )
+    );
+  };
+  // @end:WelcomeScreen
+
+  // @section:DashboardScreen-state @depends:[ThemeContext]
+  const useDashboardState = function() {
+    const themeContext = useTheme();
+    const theme = themeContext.theme;
+    const { data: detectionLogs, loading: logsLoading, refetch: refetchLogs } = useQuery('detection_log');
+    const { data: userStats, loading: statsLoading, refetch: refetchStats } = useQuery('user_statistics');
+    
+    const stats = useMemo(function() {
+      if (!userStats || userStats.length === 0) {
+        return { totalScans: 0, fakeDetected: 0, safeMessages: 0 };
+      }
+      const latestStats = userStats[0];
+      return {
+        totalScans: latestStats.total_scans || 0,
+        fakeDetected: latestStats.total_fake_detected || 0,
+        safeMessages: latestStats.total_safe_messages || 0
+      };
+    }, [userStats]);
+
+    return { theme: theme, stats: stats, loading: logsLoading || statsLoading, refetchLogs: refetchLogs, refetchStats: refetchStats };
+  };
+  // @end:DashboardScreen-state
+
+  // @section:DashboardScreen @depends:[DashboardScreen-state,styles]
+  const DashboardScreen = function(props) {
+    var navigation = props.navigation;
+    const state = useDashboardState();
+    const insets = useSafeAreaInsets();
+    var scrollTopPadding = insets.top;
+    var scrollBottomPadding = Platform.OS === 'web' ? WEB_TAB_MENU_PADDING : (TAB_MENU_HEIGHT + insets.bottom + SCROLL_EXTRA_PADDING);
+
+    const featureButtons = [
+      { title: 'Message Detection', icon: 'message', screen: 'MessageDetection', color: state.theme.colors.primary },
+      { title: 'QR Scanner', icon: 'qr-code-scanner', screen: 'QRScanner', color: '#8B5CF6' },
+      { title: 'Image Scanner', icon: 'image-search', screen: 'ImageScanner', color: '#06B6D4' },
+      { title: 'Email Detection', icon: 'email', screen: 'EmailDetection', color: '#10B981' },
+      { title: 'Document Scanner', icon: 'description', screen: 'DocumentScanner', color: '#F59E0B' },
+      { title: 'Feedback', icon: 'feedback', screen: 'Feedback', color: '#EC4899' }
+    ];
+
+    if (state.loading) {
+      return React.createElement(View, { testID: 'View-3', style: { flex: 1, backgroundColor: state.theme.colors.background, justifyContent: 'center', alignItems: 'center' },
+        componentId: 'dashboard-loading'
+      },
+        React.createElement(ActivityIndicator, { testID: 'ActivityIndicator-1', size: 'large', color: state.theme.colors.primary }),
+        React.createElement(Text, { testID: 'Text-4', style: { color: state.theme.colors.textSecondary, marginTop: 16 } }, 'Loading dashboard...')
+      );
+    }
+
+    return React.createElement(ScrollView, { testID: 'ScrollView-2', style: { flex: 1, backgroundColor: state.theme.colors.background },
+      contentContainerStyle: { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding, paddingHorizontal: 20 }
+    },
+      React.createElement(View, { testID: 'View-4', style: styles.dashboardHeader, componentId: 'dashboard-header' },
+        React.createElement(Text, { testID: 'Text-5', style: [styles.dashboardTitle, { color: state.theme.colors.textPrimary }], componentId: 'dashboard-title' }, 'SpamShield Dashboard'),
+        React.createElement(Text, { testID: 'Text-6', style: [styles.dashboardSubtitle, { color: state.theme.colors.textSecondary }], componentId: 'dashboard-subtitle' }, 'Protect yourself from fraud and scams')
+      ),
+      
+      React.createElement(View, { testID: 'View-5', style: styles.statsContainer, componentId: 'stats-container' },
+        React.createElement(View, { testID: 'View-6', style: [styles.statCard, { backgroundColor: state.theme.colors.card }], componentId: 'stat-total-scans' },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-3', name: 'analytics', size: 32, color: state.theme.colors.primary }),
+          React.createElement(Text, { testID: 'Text-7', style: [styles.statNumber, { color: state.theme.colors.textPrimary }] }, String(state.stats.totalScans)),
+          React.createElement(Text, { testID: 'Text-8', style: [styles.statLabel, { color: state.theme.colors.textSecondary }] }, 'Total Scans')
+        ),
+        React.createElement(View, { testID: 'View-7', style: [styles.statCard, { backgroundColor: state.theme.colors.card }], componentId: 'stat-fake-detected' },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-4', name: 'dangerous', size: 32, color: state.theme.colors.fake }),
+          React.createElement(Text, { testID: 'Text-9', style: [styles.statNumber, { color: state.theme.colors.textPrimary }] }, String(state.stats.fakeDetected)),
+          React.createElement(Text, { testID: 'Text-10', style: [styles.statLabel, { color: state.theme.colors.textSecondary }] }, 'Fake Detected')
+        ),
+        React.createElement(View, { testID: 'View-8', style: [styles.statCard, { backgroundColor: state.theme.colors.card }], componentId: 'stat-safe-messages' },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-5', name: 'verified', size: 32, color: state.theme.colors.safe }),
+          React.createElement(Text, { testID: 'Text-11', style: [styles.statNumber, { color: state.theme.colors.textPrimary }] }, String(state.stats.safeMessages)),
+          React.createElement(Text, { testID: 'Text-12', style: [styles.statLabel, { color: state.theme.colors.textSecondary }] }, 'Safe Messages')
+        )
+      ),
+
+      React.createElement(Text, { testID: 'Text-13', style: [styles.sectionTitle, { color: state.theme.colors.textPrimary }], componentId: 'features-title' }, 'Detection Features'),
+      
+      React.createElement(View, { testID: 'View-9', style: styles.featuresGrid, componentId: 'features-grid' },
+        featureButtons.map(function(feature, index) {
+          return React.createElement(TouchableOpacity, { testID: 'TouchableOpacity-2', key: feature.screen,
+            style: [styles.featureCard, { backgroundColor: state.theme.colors.card }],
+            onPress: function() { navigation.navigate(feature.screen); },
+            componentId: 'feature-' + feature.screen.toLowerCase()
+          },
+            React.createElement(View, { testID: 'View-10', style: [styles.featureIconContainer, { backgroundColor: feature.color }] },
+              React.createElement(MaterialIcons, { testID: 'MaterialIcons-6', name: feature.icon, size: 32, color: '#FFFFFF' })
+            ),
+            React.createElement(Text, { testID: 'Text-14', style: [styles.featureTitle, { color: state.theme.colors.textPrimary }] }, feature.title)
+          );
+        })
+      )
+    );
+  };
+  // @end:DashboardScreen
+
+  // @section:MessageDetectionScreen-state @depends:[ThemeContext]
+  const useMessageDetectionState = function() {
+    const themeContext = useTheme();
+    const theme = themeContext.theme;
+    const messageState = useState('');
+    const message = messageState[0];
+    const setMessage = messageState[1];
+    const resultState = useState(null);
+    const result = resultState[0];
+    const setResult = resultState[1];
+    const { mutate: insertDetectionLog } = useMutation('detection_log', 'insert');
+    const { mutate: updateUserStats } = useMutation('user_statistics', 'update');
+    const { data: userStats, refetch: refetchStats } = useQuery('user_statistics');
+
+    const analyzeMessage = useCallback(function(text) {
+      if (!text || text.trim().length === 0) {
+        setResult(null);
+        return;
+      }
+      
+      const analysis = analyzeText(text);
+      setResult(analysis);
+      
+      // Log the detection
+      const logEntry = {
+        id: Date.now().toString(),
+        detection_type: 'message',
+        input_text: text,
+        result: analysis.result,
+        confidence: analysis.confidence,
+        matched_keywords: JSON.stringify(analysis.matchedKeywords),
+        timestamp: Date.now()
+      };
+      
+      insertDetectionLog(logEntry).then(function() {
+        // Update user stats
+        const currentStats = userStats && userStats.length > 0 ? userStats[0] : null;
+        const newStats = {
+          total_scans: (currentStats ? currentStats.total_scans : 0) + 1,
+          total_fake_detected: (currentStats ? currentStats.total_fake_detected : 0) + (analysis.result === 'fake' ? 1 : 0),
+          total_safe_messages: (currentStats ? currentStats.total_safe_messages : 0) + (analysis.result === 'safe' ? 1 : 0),
+          last_scan_timestamp: Date.now()
+        };
+        
+        if (currentStats) {
+          updateUserStats({ id: currentStats.id, data: newStats }).then(function() {
+            refetchStats();
+          });
+        } else {
+          const { mutate: insertUserStats } = useMutation('user_statistics', 'insert');
+          insertUserStats({ id: Date.now().toString(), ...newStats }).then(function() {
+            refetchStats();
+          });
+        }
+      });
+    }, [insertDetectionLog, updateUserStats, userStats, refetchStats]);
+
+    return { theme: theme, message: message, setMessage: setMessage, result: result, analyzeMessage: analyzeMessage };
+  };
+  // @end:MessageDetectionScreen-state
+
+  // @section:MessageDetectionScreen @depends:[MessageDetectionScreen-state,styles]
+  const MessageDetectionScreen = function() {
+    const state = useMessageDetectionState();
+    const insets = useSafeAreaInsets();
+    var scrollTopPadding = insets.top;
+    var scrollBottomPadding = Platform.OS === 'web' ? WEB_TAB_MENU_PADDING : (TAB_MENU_HEIGHT + insets.bottom + SCROLL_EXTRA_PADDING);
+
+    const handleMessageChange = function(text) {
+      state.setMessage(text);
+      state.analyzeMessage(text);
+    };
+
+    const getResultColor = function() {
+      if (!state.result) return state.theme.colors.textSecondary;
+      switch (state.result.result) {
+        case 'safe': return state.theme.colors.safe;
+        case 'suspicious': return state.theme.colors.suspicious;
+        case 'fake': return state.theme.colors.fake;
+        default: return state.theme.colors.textSecondary;
+      }
+    };
+
+    const getResultIcon = function() {
+      if (!state.result) return 'help';
+      switch (state.result.result) {
+        case 'safe': return 'check-circle';
+        case 'suspicious': return 'warning';
+        case 'fake': return 'dangerous';
+        default: return 'help';
+      }
+    };
+
+    const getResultText = function() {
+      if (!state.result) return 'Enter a message to analyze';
+      switch (state.result.result) {
+        case 'safe': return '✅ Safe Message';
+        case 'suspicious': return '⚠️ Suspicious';
+        case 'fake': return '❌ Fake Message';
+        default: return 'Unknown';
+      }
+    };
+
+    return React.createElement(ScrollView, { testID: 'ScrollView-3', style: { flex: 1, backgroundColor: state.theme.colors.background },
+      contentContainerStyle: { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding, paddingHorizontal: 20 }
+    },
+      React.createElement(View, { testID: 'View-11', style: styles.screenHeader, componentId: 'message-detection-header' },
+        React.createElement(Text, { testID: 'Text-15', style: [styles.screenTitle, { color: state.theme.colors.textPrimary }], componentId: 'message-detection-title' }, 'Message Detection'),
+        React.createElement(Text, { testID: 'Text-16', style: [styles.screenSubtitle, { color: state.theme.colors.textSecondary }], componentId: 'message-detection-subtitle' }, 'Paste or type a message to check for fraud')
+      ),
+
+      React.createElement(View, { testID: 'View-12', style: [styles.inputContainer, { backgroundColor: state.theme.colors.card }], componentId: 'message-input-container' },
+        React.createElement(Text, { testID: 'Text-17', style: [styles.inputLabel, { color: state.theme.colors.textPrimary }], componentId: 'message-input-label' }, 'Message Text'),
+        React.createElement(TextInput, { testID: 'TextInput-1', style: [styles.messageInput, { borderColor: state.theme.colors.border, color: state.theme.colors.textPrimary }],
+          value: state.message,
+          onChangeText: handleMessageChange,
+          placeholder: 'Paste or type your message here...',
+          placeholderTextColor: state.theme.colors.textSecondary,
+          multiline: true,
+          numberOfLines: 6,
+          textAlignVertical: 'top',
+          componentId: 'message-text-input'
+        })
+      ),
+
+      state.result ? React.createElement(View, { testID: 'View-13', style: [styles.resultContainer, { backgroundColor: state.theme.colors.card, borderLeftColor: getResultColor() }],
+        componentId: 'message-result-container'
+      },
+        React.createElement(View, { testID: 'View-14', style: styles.resultHeader, componentId: 'result-header' },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-7', name: getResultIcon(), size: 32, color: getResultColor() }),
+          React.createElement(Text, { testID: 'Text-18', style: [styles.resultText, { color: getResultColor() }], componentId: 'result-text' }, getResultText()),
+        ),
+        React.createElement(Text, { testID: 'Text-19', style: [styles.confidenceText, { color: state.theme.colors.textSecondary }], componentId: 'confidence-text' }, 'Confidence: ' + state.result.confidence + '%'),
+        state.result.matchedKeywords.length > 0 ? React.createElement(View, { testID: 'View-15', style: styles.keywordsContainer, componentId: 'keywords-container' },
+          React.createElement(Text, { testID: 'Text-20', style: [styles.keywordsLabel, { color: state.theme.colors.textSecondary }], componentId: 'keywords-label' }, 'Detected Keywords:'),
+          React.createElement(View, { testID: 'View-16', style: styles.keywordsList, componentId: 'keywords-list' },
+            state.result.matchedKeywords.map(function(keyword, index) {
+              return React.createElement(View, { testID: 'View-17', key: index,
+                style: [styles.keywordTag, { backgroundColor: getResultColor() + '20', borderColor: getResultColor() }],
+                componentId: 'keyword-' + index
+              },
+                React.createElement(Text, { testID: 'Text-21', style: [styles.keywordText, { color: getResultColor() }] }, keyword)
+              );
+            })
+          )
+        ) : null
+      ) : null
+    );
+  };
+  // @end:MessageDetectionScreen
+
+  // @section:QRScannerScreen-state @depends:[ThemeContext]
+  const useQRScannerState = function() {
+    const themeContext = useTheme();
+    const theme = themeContext.theme;
+    const scannedDataState = useState(null);
+    const scannedData = scannedDataState[0];
+    const setScannedData = scannedDataState[1];
+    const resultState = useState(null);
+    const result = resultState[0];
+    const setResult = resultState[1];
+    const isAnalyzingState = useState(false);
+    const isAnalyzing = isAnalyzingState[0];
+    const setIsAnalyzing = isAnalyzingState[1];
+    
+    const { mutate: insertDetectionLog } = useMutation('detection_log', 'insert');
+    const { mutate: updateUserStats } = useMutation('user_statistics', 'update');
+    const { data: userStats, refetch: refetchStats } = useQuery('user_statistics');
+
+    const analyzeQRContent = useCallback(function(content) {
+      setIsAnalyzing(true);
+      setTimeout(function() {
+        const analysis = analyzeText(content);
+        setResult(analysis);
+        setIsAnalyzing(false);
+        
+        // Log the detection
+        const logEntry = {
+          id: Date.now().toString(),
+          detection_type: 'qr_code',
+          input_text: content,
+          result: analysis.result,
+          confidence: analysis.confidence,
+          matched_keywords: JSON.stringify(analysis.matchedKeywords),
+          timestamp: Date.now()
+        };
+        
+        insertDetectionLog(logEntry).then(function() {
+          // Update user stats
+          const currentStats = userStats && userStats.length > 0 ? userStats[0] : null;
+          const newStats = {
+            total_scans: (currentStats ? currentStats.total_scans : 0) + 1,
+            total_fake_detected: (currentStats ? currentStats.total_fake_detected : 0) + (analysis.result === 'fake' ? 1 : 0),
+            total_safe_messages: (currentStats ? currentStats.total_safe_messages : 0) + (analysis.result === 'safe' ? 1 : 0),
+            last_scan_timestamp: Date.now()
+          };
+          
+          if (currentStats) {
+            updateUserStats({ id: currentStats.id, data: newStats }).then(function() {
+              refetchStats();
+            });
+          }
+        });
+      }, 1000);
+    }, [insertDetectionLog, updateUserStats, userStats, refetchStats]);
+
+    return { 
+      theme: theme, 
+      scannedData: scannedData, 
+      setScannedData: setScannedData, 
+      result: result, 
+      setResult: setResult,
+      isAnalyzing: isAnalyzing,
+      analyzeQRContent: analyzeQRContent 
+    };
+  };
+  // @end:QRScannerScreen-state
+
+  // @section:QRScannerScreen @depends:[QRScannerScreen-state,styles]
+  const QRScannerScreen = function() {
+    const state = useQRScannerState();
+    const insets = useSafeAreaInsets();
+    const { takePhoto, photo, error: cameraError } = useCamera();
+    var scrollTopPadding = insets.top;
+    var scrollBottomPadding = Platform.OS === 'web' ? WEB_TAB_MENU_PADDING : (TAB_MENU_HEIGHT + insets.bottom + SCROLL_EXTRA_PADDING);
+
+    const handleScanQR = function() {
+      takePhoto().then(function(result) {
+        if (result.error) {
+          Platform.OS === 'web' 
+            ? window.alert('Camera Error: ' + result.error)
+            : Alert.alert('Camera Error', result.error);
+        } else if (!result.cancelled && result.uri) {
+          // Simulate QR code detection and content extraction
+          const qrContents = [
+            'https://suspicious-site.com/claim-prize?winner=true&urgent=click-now',
+            'Congratulations! You won! Click: https://fake-lottery.com/claim',
+            'https://legitimate-website.com/normal-content',
+            'Meeting link: https://zoom.us/j/123456789',
+            'WiFi: MyNetwork, Password: password123'
+          ];
+          const randomContent = qrContents[Math.floor(Math.random() * qrContents.length)];
+          state.setScannedData(randomContent);
+          state.analyzeQRContent(randomContent);
+        }
+      });
+    };
+
+    const getResultColor = function() {
+      if (!state.result) return state.theme.colors.textSecondary;
+      switch (state.result.result) {
+        case 'safe': return state.theme.colors.safe;
+        case 'suspicious': return state.theme.colors.suspicious;
+        case 'fake': return state.theme.colors.fake;
+        default: return state.theme.colors.textSecondary;
+      }
+    };
+
+    const getResultIcon = function() {
+      if (!state.result) return 'help';
+      switch (state.result.result) {
+        case 'safe': return 'check-circle';
+        case 'suspicious': return 'warning';
+        case 'fake': return 'dangerous';
+        default: return 'help';
+      }
+    };
+
+    const getResultText = function() {
+      if (!state.result) return 'Scan a QR code to analyze';
+      switch (state.result.result) {
+        case 'safe': return '✅ Safe QR Code';
+        case 'suspicious': return '⚠️ Suspicious QR Code';
+        case 'fake': return '❌ Dangerous QR Code';
+        default: return 'Unknown';
+      }
+    };
+
+    return React.createElement(ScrollView, { testID: 'ScrollView-4', style: { flex: 1, backgroundColor: state.theme.colors.background },
+      contentContainerStyle: { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding, paddingHorizontal: 20 }
+    },
+      React.createElement(View, { testID: 'View-18', style: styles.screenHeader, componentId: 'qr-scanner-header' },
+        React.createElement(Text, { testID: 'Text-22', style: [styles.screenTitle, { color: state.theme.colors.textPrimary }], componentId: 'qr-scanner-title' }, 'QR Code Scanner'),
+        React.createElement(Text, { testID: 'Text-23', style: [styles.screenSubtitle, { color: state.theme.colors.textSecondary }], componentId: 'qr-scanner-subtitle' }, 'Scan QR codes to detect malicious content')
+      ),
+
+      React.createElement(View, { testID: 'View-19', style: [styles.cameraContainer, { backgroundColor: state.theme.colors.card }], componentId: 'camera-container' },
+        photo ? React.createElement(Image, { testID: 'Image-2', source: { uri: photo.uri },
+          style: styles.cameraPreview,
+          resizeMode: 'cover',
+          componentId: 'camera-preview'
+        }) : React.createElement(View, { testID: 'View-20', style: styles.cameraPlaceholder, componentId: 'camera-placeholder' },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-8', name: 'qr-code-scanner', size: 80, color: state.theme.colors.textSecondary }),
+          React.createElement(Text, { testID: 'Text-24', style: [styles.placeholderText, { color: state.theme.colors.textSecondary }] }, 'Point camera at QR code')
+        ),
+        
+        React.createElement(TouchableOpacity, { testID: 'TouchableOpacity-3', style: [styles.scanButton, { backgroundColor: state.theme.colors.primary }],
+          onPress: handleScanQR,
+          componentId: 'scan-qr-button'
+        },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-9', name: 'qr-code-scanner', size: 24, color: '#FFFFFF' }),
+          React.createElement(Text, { testID: 'Text-25', style: styles.scanButtonText }, 'Scan QR Code')
+        )
+      ),
+
+      state.scannedData ? React.createElement(View, { testID: 'View-21', style: [styles.scannedDataContainer, { backgroundColor: state.theme.colors.card }],
+        componentId: 'scanned-data-container'
+      },
+        React.createElement(Text, { testID: 'Text-26', style: [styles.scannedDataLabel, { color: state.theme.colors.textSecondary }], componentId: 'scanned-data-label' }, 'Scanned Content:'),
+        React.createElement(Text, { testID: 'Text-27', style: [styles.scannedDataText, { color: state.theme.colors.textPrimary }], componentId: 'scanned-data-text' }, state.scannedData)
+      ) : null,
+
+      state.isAnalyzing ? React.createElement(View, { testID: 'View-22', style: [styles.analyzingContainer, { backgroundColor: state.theme.colors.card }],
+        componentId: 'analyzing-container'
+      },
+        React.createElement(ActivityIndicator, { testID: 'ActivityIndicator-2', size: 'small', color: state.theme.colors.primary }),
+        React.createElement(Text, { testID: 'Text-28', style: [styles.analyzingText, { color: state.theme.colors.textSecondary }], componentId: 'analyzing-text' }, 'Analyzing QR content...')
+      ) : null,
+
+      state.result ? React.createElement(View, { testID: 'View-23', style: [styles.resultContainer, { backgroundColor: state.theme.colors.card, borderLeftColor: getResultColor() }],
+        componentId: 'qr-result-container'
+      },
+        React.createElement(View, { testID: 'View-24', style: styles.resultHeader, componentId: 'qr-result-header' },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-10', name: getResultIcon(), size: 32, color: getResultColor() }),
+          React.createElement(Text, { testID: 'Text-29', style: [styles.resultText, { color: getResultColor() }], componentId: 'qr-result-text' }, getResultText()),
+        ),
+        React.createElement(Text, { testID: 'Text-30', style: [styles.confidenceText, { color: state.theme.colors.textSecondary }], componentId: 'qr-confidence-text' }, 'Confidence: ' + state.result.confidence + '%'),
+        state.result.matchedKeywords.length > 0 ? React.createElement(View, { testID: 'View-25', style: styles.keywordsContainer, componentId: 'qr-keywords-container' },
+          React.createElement(Text, { testID: 'Text-31', style: [styles.keywordsLabel, { color: state.theme.colors.textSecondary }], componentId: 'qr-keywords-label' }, 'Detected Keywords:'),
+          React.createElement(View, { testID: 'View-26', style: styles.keywordsList, componentId: 'qr-keywords-list' },
+            state.result.matchedKeywords.map(function(keyword, index) {
+              return React.createElement(View, { testID: 'View-27', key: index,
+                style: [styles.keywordTag, { backgroundColor: getResultColor() + '20', borderColor: getResultColor() }],
+                componentId: 'qr-keyword-' + index
+              },
+                React.createElement(Text, { testID: 'Text-32', style: [styles.keywordText, { color: getResultColor() }] }, keyword)
+              );
+            })
+          )
+        ) : null
+      ) : null,
+
+      cameraError ? React.createElement(View, { testID: 'View-28', style: [styles.errorContainer, { backgroundColor: state.theme.colors.card }],
+        componentId: 'camera-error-container'
+      },
+        React.createElement(MaterialIcons, { testID: 'MaterialIcons-11', name: 'error', size: 24, color: state.theme.colors.error }),
+        React.createElement(Text, { testID: 'Text-33', style: [styles.errorText, { color: state.theme.colors.error }], componentId: 'camera-error-text' }, cameraError)
+      ) : null
+    );
+  };
+  // @end:QRScannerScreen
+
+  // @section:ImageScannerScreen-state @depends:[ThemeContext]
+  const useImageScannerState = function() {
+    const themeContext = useTheme();
+    const theme = themeContext.theme;
+    const extractedTextState = useState('');
+    const extractedText = extractedTextState[0];
+    const setExtractedText = extractedTextState[1];
+    const resultState = useState(null);
+    const result = resultState[0];
+    const setResult = resultState[1];
+    const isProcessingState = useState(false);
+    const isProcessing = isProcessingState[0];
+    const setIsProcessing = isProcessingState[1];
+    
+    const { mutate: insertDetectionLog } = useMutation('detection_log', 'insert');
+    const { mutate: updateUserStats } = useMutation('user_statistics', 'update');
+    const { data: userStats, refetch: refetchStats } = useQuery('user_statistics');
+
+    const analyzeExtractedText = useCallback(function(text) {
+      const analysis = analyzeText(text);
+      setResult(analysis);
+      
+      // Log the detection
+      const logEntry = {
+        id: Date.now().toString(),
+        detection_type: 'image',
+        input_text: text,
+        result: analysis.result,
+        confidence: analysis.confidence,
+        matched_keywords: JSON.stringify(analysis.matchedKeywords),
+        timestamp: Date.now()
+      };
+      
+      insertDetectionLog(logEntry).then(function() {
+        // Update user stats
+        const currentStats = userStats && userStats.length > 0 ? userStats[0] : null;
+        const newStats = {
+          total_scans: (currentStats ? currentStats.total_scans : 0) + 1,
+          total_fake_detected: (currentStats ? currentStats.total_fake_detected : 0) + (analysis.result === 'fake' ? 1 : 0),
+          total_safe_messages: (currentStats ? currentStats.total_safe_messages : 0) + (analysis.result === 'safe' ? 1 : 0),
+          last_scan_timestamp: Date.now()
+        };
+        
+        if (currentStats) {
+          updateUserStats({ id: currentStats.id, data: newStats }).then(function() {
+            refetchStats();
+          });
+        }
+      });
+    }, [insertDetectionLog, updateUserStats, userStats, refetchStats]);
+
+    return { 
+      theme: theme, 
+      extractedText: extractedText, 
+      setExtractedText: setExtractedText,
+      result: result, 
+      setResult: setResult,
+      isProcessing: isProcessing,
+      setIsProcessing: setIsProcessing,
+      analyzeExtractedText: analyzeExtractedText 
+    };
+  };
+  // @end:ImageScannerScreen-state
+
+  // @section:ImageScannerScreen @depends:[ImageScannerScreen-state,styles]
+  const ImageScannerScreen = function() {
+    const state = useImageScannerState();
+    const insets = useSafeAreaInsets();
+    const { pickDocument, lastFile, isLoading: filePickerLoading, error: filePickerError } = useFilePicker();
+    var scrollTopPadding = insets.top;
+    var scrollBottomPadding = Platform.OS === 'web' ? WEB_TAB_MENU_PADDING : (TAB_MENU_HEIGHT + insets.bottom + SCROLL_EXTRA_PADDING);
+
+    const handlePickImage = function() {
+      pickDocument({ type: ['image/*'] }).then(function(result) {
+        if (result.error) {
+          Platform.OS === 'web'
+            ? window.alert('Error: ' + result.error)
+            : Alert.alert('Error', result.error);
+        } else if (!result.cancelled && result.file) {
+          state.setIsProcessing(true);
+          setTimeout(function() {
+            const extractedText = extractTextFromImage(result.file.uri);
+            state.setExtractedText(extractedText);
+            state.analyzeExtractedText(extractedText);
+            state.setIsProcessing(false);
+          }, 2000);
+        }
+      });
+    };
+
+    const getResultColor = function() {
+      if (!state.result) return state.theme.colors.textSecondary;
+      switch (state.result.result) {
+        case 'safe': return state.theme.colors.safe;
+        case 'suspicious': return state.theme.colors.suspicious;
+        case 'fake': return state.theme.colors.fake;
+        default: return state.theme.colors.textSecondary;
+      }
+    };
+
+    const getResultIcon = function() {
+      if (!state.result) return 'help';
+      switch (state.result.result) {
+        case 'safe': return 'check-circle';
+        case 'suspicious': return 'warning';
+        case 'fake': return 'dangerous';
+        default: return 'help';
+      }
+    };
+
+    const getResultText = function() {
+      if (!state.result) return 'Upload an image to analyze';
+      switch (state.result.result) {
+        case 'safe': return '✅ Safe Content';
+        case 'suspicious': return '⚠️ Suspicious Content';
+        case 'fake': return '❌ Fake/Scam Content';
+        default: return 'Unknown';
+      }
+    };
+
+    return React.createElement(ScrollView, { testID: 'ScrollView-5', style: { flex: 1, backgroundColor: state.theme.colors.background },
+      contentContainerStyle: { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding, paddingHorizontal: 20 }
+    },
+      React.createElement(View, { testID: 'View-29', style: styles.screenHeader, componentId: 'image-scanner-header' },
+        React.createElement(Text, { testID: 'Text-34', style: [styles.screenTitle, { color: state.theme.colors.textPrimary }], componentId: 'image-scanner-title' }, 'Image Scanner'),
+        React.createElement(Text, { testID: 'Text-35', style: [styles.screenSubtitle, { color: state.theme.colors.textSecondary }], componentId: 'image-scanner-subtitle' }, 'Upload images to extract and analyze text')
+      ),
+
+      React.createElement(View, { testID: 'View-30', style: [styles.uploadContainer, { backgroundColor: state.theme.colors.card }], componentId: 'upload-container' },
+        lastFile ? React.createElement(View, { testID: 'View-31', style: styles.uploadedImageContainer, componentId: 'uploaded-image-container' },
+          React.createElement(Image, { testID: 'Image-3', source: { uri: lastFile.uri },
+            style: styles.uploadedImage,
+            resizeMode: 'cover',
+            componentId: 'uploaded-image'
+          }),
+          React.createElement(Text, { testID: 'Text-36', style: [styles.imageFileName, { color: state.theme.colors.textSecondary }], componentId: 'image-file-name' }, lastFile.name)
+        ) : React.createElement(View, { testID: 'View-32', style: styles.uploadPlaceholder, componentId: 'upload-placeholder' },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-12', name: 'image-search', size: 80, color: state.theme.colors.textSecondary }),
+          React.createElement(Text, { testID: 'Text-37', style: [styles.placeholderText, { color: state.theme.colors.textSecondary }] }, 'No image selected')
+        ),
+        
+        React.createElement(TouchableOpacity, { testID: 'TouchableOpacity-4', style: [styles.uploadButton, { backgroundColor: state.theme.colors.primary }],
+          onPress: handlePickImage,
+          disabled: filePickerLoading || state.isProcessing,
+          componentId: 'upload-image-button'
+        },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-13', name: filePickerLoading || state.isProcessing ? 'hourglass-empty' : 'upload', 
+            size: 24, 
+            color: '#FFFFFF' 
+          }),
+          React.createElement(Text, { testID: 'Text-38', style: styles.uploadButtonText }, 
+            filePickerLoading ? 'Selecting...' : 
+            state.isProcessing ? 'Processing...' : 'Upload Image'
+          )
+        )
+      ),
+
+      state.extractedText ? React.createElement(View, { testID: 'View-33', style: [styles.extractedTextContainer, { backgroundColor: state.theme.colors.card }],
+        componentId: 'extracted-text-container'
+      },
+        React.createElement(Text, { testID: 'Text-39', style: [styles.extractedTextLabel, { color: state.theme.colors.textSecondary }], componentId: 'extracted-text-label' }, 'Extracted Text:'),
+        React.createElement(Text, { testID: 'Text-40', style: [styles.extractedText, { color: state.theme.colors.textPrimary }], componentId: 'extracted-text' }, state.extractedText)
+      ) : null,
+
+      state.isProcessing ? React.createElement(View, { testID: 'View-34', style: [styles.processingContainer, { backgroundColor: state.theme.colors.card }],
+        componentId: 'processing-container'
+      },
+        React.createElement(ActivityIndicator, { testID: 'ActivityIndicator-3', size: 'small', color: state.theme.colors.primary }),
+        React.createElement(Text, { testID: 'Text-41', style: [styles.processingText, { color: state.theme.colors.textSecondary }], componentId: 'processing-text' }, 'Extracting and analyzing text...')
+      ) : null,
+
+      state.result ? React.createElement(View, { testID: 'View-35', style: [styles.resultContainer, { backgroundColor: state.theme.colors.card, borderLeftColor: getResultColor() }],
+        componentId: 'image-result-container'
+      },
+        React.createElement(View, { testID: 'View-36', style: styles.resultHeader, componentId: 'image-result-header' },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-14', name: getResultIcon(), size: 32, color: getResultColor() }),
+          React.createElement(Text, { testID: 'Text-42', style: [styles.resultText, { color: getResultColor() }], componentId: 'image-result-text' }, getResultText()),
+        ),
+        React.createElement(Text, { testID: 'Text-43', style: [styles.confidenceText, { color: state.theme.colors.textSecondary }], componentId: 'image-confidence-text' }, 'Confidence: ' + state.result.confidence + '%'),
+        state.result.matchedKeywords.length > 0 ? React.createElement(View, { testID: 'View-37', style: styles.keywordsContainer, componentId: 'image-keywords-container' },
+          React.createElement(Text, { testID: 'Text-44', style: [styles.keywordsLabel, { color: state.theme.colors.textSecondary }], componentId: 'image-keywords-label' }, 'Detected Keywords:'),
+          React.createElement(View, { testID: 'View-38', style: styles.keywordsList, componentId: 'image-keywords-list' },
+            state.result.matchedKeywords.map(function(keyword, index) {
+              return React.createElement(View, { testID: 'View-39', key: index,
+                style: [styles.keywordTag, { backgroundColor: getResultColor() + '20', borderColor: getResultColor() }],
+                componentId: 'image-keyword-' + index
+              },
+                React.createElement(Text, { testID: 'Text-45', style: [styles.keywordText, { color: getResultColor() }] }, keyword)
+              );
+            })
+          )
+        ) : null
+      ) : null,
+
+      filePickerError ? React.createElement(View, { testID: 'View-40', style: [styles.errorContainer, { backgroundColor: state.theme.colors.card }],
+        componentId: 'file-picker-error-container'
+      },
+        React.createElement(MaterialIcons, { testID: 'MaterialIcons-15', name: 'error', size: 24, color: state.theme.colors.error }),
+        React.createElement(Text, { testID: 'Text-46', style: [styles.errorText, { color: state.theme.colors.error }], componentId: 'file-picker-error-text' }, filePickerError)
+      ) : null
+    );
+  };
+  // @end:ImageScannerScreen
+
+  // @section:EmailDetectionScreen-state @depends:[ThemeContext]
+  const useEmailDetectionState = function() {
+    const themeContext = useTheme();
+    const theme = themeContext.theme;
+    const subjectState = useState('');
+    const subject = subjectState[0];
+    const setSubject = subjectState[1];
+    const bodyState = useState('');
+    const body = bodyState[0];
+    const setBody = bodyState[1];
+    const resultState = useState(null);
+    const result = resultState[0];
+    const setResult = resultState[1];
+    const { mutate: insertDetectionLog } = useMutation('detection_log', 'insert');
+    const { mutate: updateUserStats } = useMutation('user_statistics', 'update');
+    const { data: userStats, refetch: refetchStats } = useQuery('user_statistics');
+
+    const analyzeEmail = useCallback(function(emailSubject, emailBody) {
+      if (!emailSubject && !emailBody) {
+        setResult(null);
+        return;
+      }
+      
+      const combinedText = (emailSubject + ' ' + emailBody).trim();
+      const analysis = analyzeText(combinedText);
+      setResult(analysis);
+      
+      // Log the detection
+      const logEntry = {
+        id: Date.now().toString(),
+        detection_type: 'email',
+        input_text: 'Subject: ' + emailSubject + '\nBody: ' + emailBody,
+        result: analysis.result,
+        confidence: analysis.confidence,
+        matched_keywords: JSON.stringify(analysis.matchedKeywords),
+        timestamp: Date.now()
+      };
+      
+      insertDetectionLog(logEntry).then(function() {
+        // Update user stats
+        const currentStats = userStats && userStats.length > 0 ? userStats[0] : null;
+        const newStats = {
+          total_scans: (currentStats ? currentStats.total_scans : 0) + 1,
+          total_fake_detected: (currentStats ? currentStats.total_fake_detected : 0) + (analysis.result === 'fake' ? 1 : 0),
+          total_safe_messages: (currentStats ? currentStats.total_safe_messages : 0) + (analysis.result === 'safe' ? 1 : 0),
+          last_scan_timestamp: Date.now()
+        };
+        
+        if (currentStats) {
+          updateUserStats({ id: currentStats.id, data: newStats }).then(function() {
+            refetchStats();
+          });
+        }
+      });
+    }, [insertDetectionLog, updateUserStats, userStats, refetchStats]);
+
+    return { 
+      theme: theme, 
+      subject: subject, 
+      setSubject: setSubject, 
+      body: body, 
+      setBody: setBody, 
+      result: result, 
+      analyzeEmail: analyzeEmail 
+    };
+  };
+  // @end:EmailDetectionScreen-state
+
+  // @section:EmailDetectionScreen @depends:[EmailDetectionScreen-state,styles]
+  const EmailDetectionScreen = function() {
+    const state = useEmailDetectionState();
+    const insets = useSafeAreaInsets();
+    var scrollTopPadding = insets.top;
+    var scrollBottomPadding = Platform.OS === 'web' ? WEB_TAB_MENU_PADDING : (TAB_MENU_HEIGHT + insets.bottom + SCROLL_EXTRA_PADDING);
+
+    const handleSubjectChange = function(text) {
+      state.setSubject(text);
+      state.analyzeEmail(text, state.body);
+    };
+
+    const handleBodyChange = function(text) {
+      state.setBody(text);
+      state.analyzeEmail(state.subject, text);
+    };
+
+    const getResultColor = function() {
+      if (!state.result) return state.theme.colors.textSecondary;
+      switch (state.result.result) {
+        case 'safe': return state.theme.colors.safe;
+        case 'suspicious': return state.theme.colors.suspicious;
+        case 'fake': return state.theme.colors.fake;
+        default: return state.theme.colors.textSecondary;
+      }
+    };
+
+    const getResultIcon = function() {
+      if (!state.result) return 'help';
+      switch (state.result.result) {
+        case 'safe': return 'check-circle';
+        case 'suspicious': return 'warning';
+        case 'fake': return 'dangerous';
+        default: return 'help';
+      }
+    };
+
+    const getResultText = function() {
+      if (!state.result) return 'Enter email content to analyze';
+      switch (state.result.result) {
+        case 'safe': return '✅ Safe Email';
+        case 'suspicious': return '⚠️ Suspicious Email';
+        case 'fake': return '❌ Phishing/Scam Email';
+        default: return 'Unknown';
+      }
+    };
+
+    return React.createElement(ScrollView, { testID: 'ScrollView-6', style: { flex: 1, backgroundColor: state.theme.colors.background },
+      contentContainerStyle: { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding, paddingHorizontal: 20 }
+    },
+      React.createElement(View, { testID: 'View-41', style: styles.screenHeader, componentId: 'email-detection-header' },
+        React.createElement(Text, { testID: 'Text-47', style: [styles.screenTitle, { color: state.theme.colors.textPrimary }], componentId: 'email-detection-title' }, 'Email Detection'),
+        React.createElement(Text, { testID: 'Text-48', style: [styles.screenSubtitle, { color: state.theme.colors.textSecondary }], componentId: 'email-detection-subtitle' }, 'Analyze emails for phishing and scam content')
+      ),
+
+      React.createElement(View, { testID: 'View-42', style: [styles.inputContainer, { backgroundColor: state.theme.colors.card }], componentId: 'email-subject-container' },
+        React.createElement(Text, { testID: 'Text-49', style: [styles.inputLabel, { color: state.theme.colors.textPrimary }], componentId: 'email-subject-label' }, 'Email Subject'),
+        React.createElement(TextInput, { testID: 'TextInput-2', style: [styles.textInput, { borderColor: state.theme.colors.border, color: state.theme.colors.textPrimary }],
+          value: state.subject,
+          onChangeText: handleSubjectChange,
+          placeholder: 'Enter email subject...',
+          placeholderTextColor: state.theme.colors.textSecondary,
+          keyboardType: 'email-address',
+          autoCapitalize: 'none',
+          autoCorrect: false,
+          componentId: 'email-subject-input'
+        })
+      ),
+
+      React.createElement(View, { testID: 'View-43', style: [styles.inputContainer, { backgroundColor: state.theme.colors.card }], componentId: 'email-body-container' },
+        React.createElement(Text, { testID: 'Text-50', style: [styles.inputLabel, { color: state.theme.colors.textPrimary }], componentId: 'email-body-label' }, 'Email Body'),
+        React.createElement(TextInput, { testID: 'TextInput-3', style: [styles.messageInput, { borderColor: state.theme.colors.border, color: state.theme.colors.textPrimary }],
+          value: state.body,
+          onChangeText: handleBodyChange,
+          placeholder: 'Paste email body content here...',
+          placeholderTextColor: state.theme.colors.textSecondary,
+          multiline: true,
+          numberOfLines: 8,
+          textAlignVertical: 'top',
+          componentId: 'email-body-input'
+        })
+      ),
+
+      state.result ? React.createElement(View, { testID: 'View-44', style: [styles.resultContainer, { backgroundColor: state.theme.colors.card, borderLeftColor: getResultColor() }],
+        componentId: 'email-result-container'
+      },
+        React.createElement(View, { testID: 'View-45', style: styles.resultHeader, componentId: 'email-result-header' },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-16', name: getResultIcon(), size: 32, color: getResultColor() }),
+          React.createElement(Text, { testID: 'Text-51', style: [styles.resultText, { color: getResultColor() }], componentId: 'email-result-text' }, getResultText()),
+        ),
+        React.createElement(Text, { testID: 'Text-52', style: [styles.confidenceText, { color: state.theme.colors.textSecondary }], componentId: 'email-confidence-text' }, 'Confidence: ' + state.result.confidence + '%'),
+        state.result.matchedKeywords.length > 0 ? React.createElement(View, { testID: 'View-46', style: styles.keywordsContainer, componentId: 'email-keywords-container' },
+          React.createElement(Text, { testID: 'Text-53', style: [styles.keywordsLabel, { color: state.theme.colors.textSecondary }], componentId: 'email-keywords-label' }, 'Detected Keywords:'),
+          React.createElement(View, { testID: 'View-47', style: styles.keywordsList, componentId: 'email-keywords-list' },
+            state.result.matchedKeywords.map(function(keyword, index) {
+              return React.createElement(View, { testID: 'View-48', key: index,
+                style: [styles.keywordTag, { backgroundColor: getResultColor() + '20', borderColor: getResultColor() }],
+                componentId: 'email-keyword-' + index
+              },
+                React.createElement(Text, { testID: 'Text-54', style: [styles.keywordText, { color: getResultColor() }] }, keyword)
+              );
+            })
+          )
+        ) : null
+      ) : null
+    );
+  };
+  // @end:EmailDetectionScreen
+
+  // @section:DocumentScannerScreen-state @depends:[ThemeContext]
+  const useDocumentScannerState = function() {
+    const themeContext = useTheme();
+    const theme = themeContext.theme;
+    const extractedTextState = useState('');
+    const extractedText = extractedTextState[0];
+    const setExtractedText = extractedTextState[1];
+    const resultState = useState(null);
+    const result = resultState[0];
+    const setResult = resultState[1];
+    const isProcessingState = useState(false);
+    const isProcessing = isProcessingState[0];
+    const setIsProcessing = isProcessingState[1];
+    
+    const { mutate: insertDetectionLog } = useMutation('detection_log', 'insert');
+    const { mutate: updateUserStats } = useMutation('user_statistics', 'update');
+    const { data: userStats, refetch: refetchStats } = useQuery('user_statistics');
+
+    const analyzeDocumentText = useCallback(function(text) {
+      const analysis = analyzeText(text);
+      setResult(analysis);
+      
+      // Log the detection
+      const logEntry = {
+        id: Date.now().toString(),
+        detection_type: 'document',
+        input_text: text,
+        result: analysis.result,
+        confidence: analysis.confidence,
+        matched_keywords: JSON.stringify(analysis.matchedKeywords),
+        timestamp: Date.now()
+      };
+      
+      insertDetectionLog(logEntry).then(function() {
+        // Update user stats
+        const currentStats = userStats && userStats.length > 0 ? userStats[0] : null;
+        const newStats = {
+          total_scans: (currentStats ? currentStats.total_scans : 0) + 1,
+          total_fake_detected: (currentStats ? currentStats.total_fake_detected : 0) + (analysis.result === 'fake' ? 1 : 0),
+          total_safe_messages: (currentStats ? currentStats.total_safe_messages : 0) + (analysis.result === 'safe' ? 1 : 0),
+          last_scan_timestamp: Date.now()
+        };
+        
+        if (currentStats) {
+          updateUserStats({ id: currentStats.id, data: newStats }).then(function() {
+            refetchStats();
+          });
+        }
+      });
+    }, [insertDetectionLog, updateUserStats, userStats, refetchStats]);
+
+    return { 
+      theme: theme, 
+      extractedText: extractedText, 
+      setExtractedText: setExtractedText,
+      result: result, 
+      setResult: setResult,
+      isProcessing: isProcessing,
+      setIsProcessing: setIsProcessing,
+      analyzeDocumentText: analyzeDocumentText 
+    };
+  };
+  // @end:DocumentScannerScreen-state
+
+  // @section:DocumentScannerScreen @depends:[DocumentScannerScreen-state,styles]
+  const DocumentScannerScreen = function() {
+    const state = useDocumentScannerState();
+    const insets = useSafeAreaInsets();
+    const { pickDocument, lastFile, isLoading: filePickerLoading, error: filePickerError } = useFilePicker();
+    var scrollTopPadding = insets.top;
+    var scrollBottomPadding = Platform.OS === 'web' ? WEB_TAB_MENU_PADDING : (TAB_MENU_HEIGHT + insets.bottom + SCROLL_EXTRA_PADDING);
+
+    const handlePickDocument = function() {
+      pickDocument({ type: ['application/pdf', 'image/*', 'text/*'] }).then(function(result) {
+        if (result.error) {
+          Platform.OS === 'web'
+            ? window.alert('Error: ' + result.error)
+            : Alert.alert('Error', result.error);
+        } else if (!result.cancelled && result.file) {
+          state.setIsProcessing(true);
+          setTimeout(function() {
+            const extractedText = extractTextFromImage(result.file.uri);
+            state.setExtractedText(extractedText);
+            state.analyzeDocumentText(extractedText);
+            state.setIsProcessing(false);
+          }, 3000);
+        }
+      });
+    };
+
+    const getResultColor = function() {
+      if (!state.result) return state.theme.colors.textSecondary;
+      switch (state.result.result) {
+        case 'safe': return state.theme.colors.safe;
+        case 'suspicious': return state.theme.colors.suspicious;
+        case 'fake': return state.theme.colors.fake;
+        default: return state.theme.colors.textSecondary;
+      }
+    };
+
+    const getResultIcon = function() {
+      if (!state.result) return 'help';
+      switch (state.result.result) {
+        case 'safe': return 'check-circle';
+        case 'suspicious': return 'warning';
+        case 'fake': return 'dangerous';
+        default: return 'help';
+      }
+    };
+
+    const getResultText = function() {
+      if (!state.result) return 'Upload a document to analyze';
+      switch (state.result.result) {
+        case 'safe': return '✅ Safe Document';
+        case 'suspicious': return '⚠️ Suspicious Document';
+        case 'fake': return '❌ Fraudulent Document';
+        default: return 'Unknown';
+      }
+    };
+
+    return React.createElement(ScrollView, { testID: 'ScrollView-7', style: { flex: 1, backgroundColor: state.theme.colors.background },
+      contentContainerStyle: { paddingTop: scrollTopPadding, paddingBottom: scrollBottomPadding, paddingHorizontal: 20 }
+    },
+      React.createElement(View, { testID: 'View-49', style: styles.screenHeader, componentId: 'document-scanner-header' },
+        React.createElement(Text, { testID: 'Text-55', style: [styles.screenTitle, { color: state.theme.colors.textPrimary }], componentId: 'document-scanner-title' }, 'Document Scanner'),
+        React.createElement(Text, { testID: 'Text-56', style: [styles.screenSubtitle, { color: state.theme.colors.textSecondary }], componentId: 'document-scanner-subtitle' }, 'Upload documents to analyze for fraud content')
+      ),
+
+      React.createElement(View, { testID: 'View-50', style: [styles.uploadContainer, { backgroundColor: state.theme.colors.card }], componentId: 'document-upload-container' },
+        lastFile ? React.createElement(View, { testID: 'View-51', style: styles.uploadedFileContainer, componentId: 'uploaded-file-container' },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-17', name: lastFile.mimeType && lastFile.mimeType.includes('pdf') ? 'picture-as-pdf' : 'description', 
+            size: 64, 
+            color: state.theme.colors.primary 
+          }),
+          React.createElement(Text, { testID: 'Text-57', style: [styles.fileName, { color: state.theme.colors.textPrimary }], componentId: 'document-file-name' }, lastFile.name),
+          React.createElement(Text, { testID: 'Text-58', style: [styles.fileSize, { color: state.theme.colors.textSecondary }], componentId: 'document-file-size' }, Math.round(lastFile.size / 1024) + ' KB')
+        ) : React.createElement(View, { testID: 'View-52', style: styles.uploadPlaceholder, componentId: 'document-upload-placeholder' },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-18', name: 'description', size: 80, color: state.theme.colors.textSecondary }),
+          React.createElement(Text, { testID: 'Text-59', style: [styles.placeholderText, { color: state.theme.colors.textSecondary }] }, 'No document selected')
+        ),
+        
+        React.createElement(TouchableOpacity, { testID: 'TouchableOpacity-5', style: [styles.uploadButton, { backgroundColor: state.theme.colors.primary }],
+          onPress: handlePickDocument,
+          disabled: filePickerLoading || state.isProcessing,
+          componentId: 'upload-document-button'
+        },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-19', name: filePickerLoading || state.isProcessing ? 'hourglass-empty' : 'upload', 
+            size: 24, 
+            color: '#FFFFFF' 
+          }),
+          React.createElement(Text, { testID: 'Text-60', style: styles.uploadButtonText }, 
+            filePickerLoading ? 'Selecting...' : 
+            state.isProcessing ? 'Processing...' : 'Upload Document'
+          )
+        )
+      ),
+
+      state.extractedText ? React.createElement(View, { testID: 'View-53', style: [styles.extractedTextContainer, { backgroundColor: state.theme.colors.card }],
+        componentId: 'document-extracted-text-container'
+      },
+        React.createElement(Text, { testID: 'Text-61', style: [styles.extractedTextLabel, { color: state.theme.colors.textSecondary }], componentId: 'document-extracted-text-label' }, 'Extracted Text:'),
+        React.createElement(Text, { testID: 'Text-62', style: [styles.extractedText, { color: state.theme.colors.textPrimary }], componentId: 'document-extracted-text' }, state.extractedText)
+      ) : null,
+
+      state.isProcessing ? React.createElement(View, { testID: 'View-54', style: [styles.processingContainer, { backgroundColor: state.theme.colors.card }],
+        componentId: 'document-processing-container'
+      },
+        React.createElement(ActivityIndicator, { testID: 'ActivityIndicator-4', size: 'small', color: state.theme.colors.primary }),
+        React.createElement(Text, { testID: 'Text-63', style: [styles.processingText, { color: state.theme.colors.textSecondary }], componentId: 'document-processing-text' }, 'Extracting and analyzing document...')
+      ) : null,
+
+      state.result ? React.createElement(View, { testID: 'View-55', style: [styles.resultContainer, { backgroundColor: state.theme.colors.card, borderLeftColor: getResultColor() }],
+        componentId: 'document-result-container'
+      },
+        React.createElement(View, { testID: 'View-56', style: styles.resultHeader, componentId: 'document-result-header' },
+          React.createElement(MaterialIcons, { testID: 'MaterialIcons-20', name: getResultIcon(), size: 32, color: getResultColor() }),
+          React.createElement(Text, { testID: 'Text-64', style: [styles.resultText, { color: getResultColor() }], componentId: 'document-result-text' }, getResultText()),
+        ),
+        React.createElement(Text, { testID: 'Text-65', style: [styles.confidenceText, { color: state.theme.colors.textSecondary }], componentId: 'document-confidence-text' }, 'Confidence: ' + state.result.confidence + '%'),
+        state.result.matchedKeywords.length > 0 ? React.createElement(View, { testID: 'View-57', style: styles.keywordsContainer, componentId: 'document-keywords-container' },
+          React.createElement(Text, { testID: 'Text-66', style: [styles.keywordsLabel, { color: state.theme.colors.textSecondary }], componentId: 'document-keywords-label' }, 'Detected Keywords:'),
+          React.createElement(View, { testID: 'View-58', style: styles.keywordsList, componentId: 'document-keywords-list' },
+            state.result.matchedKeywords.map(function(keyword, index) {
+              return React.createElement(View, { testID: 'View-59', key: index,
+                style: [styles.keywordTag, { backgroundColor: getResultColor() + '20', borderColor: getResultColor() }],
+                componentId: 'document-keyword-' + index
+              },
+                React.createElement(Text, { testID: 'Text-67', style: [styles.keywordText, { color: getResultColor() }] }, keyword)
+              );
+            })
+          )
+        ) : null
+      ) : null,
+
+      filePickerError ? React.createElement(View, { testID: 'View-60', style: [styles.errorContainer, { backgroundColor: state.theme.colors.card }],
+        componentId: 'document-picker-error-container'
+      },
+        React.createElement(MaterialIcons, { testID: 'MaterialIcons-21', name: 'error', size: 24, color: state.theme.colors.error }),
+        React.createElement(Text, { testID: 'Text-68', style: [styles.errorText, { color: state.theme.colors.error }], componentId: 'document-picker-error-text' }, filePickerError)
+      ) : null
+    );
+  };
+  // @end:DocumentScannerScreen
+
+  // @section:FeedbackScreen-state @depends:[ThemeContext]
+  const useFeedbackState = function() {
+    const themeContext = useTheme();
+    const theme = themeContext.theme;
+    const feedbackState = useState('');
+    const feedback = feedbackState[0];
+    const setFeedback = feedbackState[1];
+    const isSubmittingState = useState(false);
+    const isSubmitting = isSubmittingState[0];
+    const setIsSubmitting = isSubmittingState[1];
+    
+    const submitFeedback = useCallback(function() {
+      if (!feedback.trim()) {
+        Platform.OS === 'web'
+          ? window.alert('Please enter your feedback')
+          : Alert.alert('Error', 'Please enter your feedback');
+        return;
+      }
+      
+      setIsSubmitting(true);
+      setTimeout(function() {
+        setIsSubmitting(false);
+        setFeedback('');
+      }}
+      
